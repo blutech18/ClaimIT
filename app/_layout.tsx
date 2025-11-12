@@ -1,24 +1,31 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
+import { Stack, useSegments } from "expo-router";
+import React, { createContext, useContext, useState } from "react";
+import NavigationBar from "./nav/NavigationBar";
+import { UserProvider } from "./user/userContext";
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+export const ThemeContext = createContext({
+  theme: "light",
+  toggleTheme: () => {},
+});
 
-export const unstable_settings = {
-  anchor: '(tabs)',
-};
+export function useTheme() {
+  return useContext(ThemeContext);
+}
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
+  const [theme, setTheme] = useState("light");
+  const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light");
+  // useSegments gives the current route segments; we'll only show the bottom
+  // navigation when the first segment is 'nav' (i.e., routes under /nav/*).
+  const segments = useSegments();
+  const isNavRoute = segments[0] === 'nav';
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+      <UserProvider>
+        <Stack />
+        {/* NavigationBar at the bottom — only on /nav routes */}
+        {isNavRoute && <NavigationBar />}
+      </UserProvider>
+    </ThemeContext.Provider>
   );
 }
