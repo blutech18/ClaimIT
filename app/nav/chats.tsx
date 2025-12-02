@@ -1,47 +1,49 @@
-//chats
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    ActivityIndicator,
+    Image,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Avatar from "../components/Avatar";
+import { useTheme } from "../_layout";
+import { COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
 export default function Chats() {
   const params = useLocalSearchParams();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+  const isLight = theme === "light";
 
-  // Ensure single string type for params
   const userId = Array.isArray(params.userId) ? params.userId[0] : params.userId;
   const userName = Array.isArray(params.userName) ? params.userName[0] : params.userName;
 
-  // Simple in-memory chat history (for demo/testing)
   const chatKey = userId ? `chat_${userId}` : undefined;
   // @ts-ignore
   if (!global._chatHistory) global._chatHistory = {};
   // @ts-ignore
-  const chatHistory = chatKey ? global._chatHistory[chatKey] || [] : [];
-
-  // Use a typed local reference to avoid TS index-signature errors on `global`
-  // @ts-ignore - demo-only global storage
   const __globalChat: Record<string, any[]> = global._chatHistory || {};
 
-  const [message, setMessage] = React.useState("");
-  const [history, setHistory] = React.useState<any[]>([]);
-  const scrollRef = useRef<any>(null);
-  const inputRef = useRef<any>(null);
+  const [message, setMessage] = useState("");
+  const [history, setHistory] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const scrollRef = useRef<ScrollView>(null);
+  const inputRef = useRef<TextInput>(null);
 
-  // Load persisted chat from AsyncStorage on mount (or seed if missing)
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -51,83 +53,54 @@ export default function Chats() {
         if (raw) {
           const parsed = JSON.parse(raw);
           __globalChat[chatKey] = parsed;
-          // @ts-ignore
-          global._chatHistory = __globalChat;
-          if (mounted) setHistory(parsed);
+          if (mounted) {
+            setHistory(parsed);
+            setLoading(false);
+          }
           return;
         }
       } catch (e) {
         console.warn('Failed to load chat from storage', e);
       }
 
-          // If no persisted chat, use or create the in-memory seed (with numeric timestamps)
-          if (chatKey && !__globalChat[chatKey]) {
-            __globalChat[chatKey] = [
-              { text: `Hi ${userName || 'there'}! This is an example chat.`, sender: 'other', timestamp: Date.now() - 60000 },
-              { text: 'You can send messages from here. Try typing one!', sender: 'me', timestamp: Date.now() - 30000 },
-            ];
-        // @ts-ignore
-        global._chatHistory = __globalChat;
+      if (chatKey && !__globalChat[chatKey]) {
+        __globalChat[chatKey] = [
+          { text: `Hi ${userName || 'there'}!`, sender: 'other', timestamp: Date.now() - 60000 },
+        ];
       }
 
       if (mounted) {
-        const h = chatKey ? (__globalChat[chatKey] || []) : [];
-        // normalize items: ensure each message has a numeric timestamp
+        const h = __globalChat[chatKey] || [];
         const normalized = (h as any[]).map((m, i) => ({
           text: m.text || '',
           image: m.image || undefined,
           sender: m.sender || 'other',
-          timestamp: typeof m.timestamp === 'number' ? m.timestamp : (m._ts || (m.time ? Date.now() : Date.now() + i)),
+          timestamp: typeof m.timestamp === 'number' ? m.timestamp : Date.now(),
         }));
-        // sort oldest -> newest
         normalized.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
         setHistory(normalized);
+        setLoading(false);
       }
     })();
-    return () => {
-      mounted = false;
-    };
+    return () => { mounted = false; };
   }, [chatKey, userName]);
 
-  // focus the input when opening the chat so the keyboard and send button appear
-  useEffect(() => {
-    if (!userId) return;
-    const t = setTimeout(() => {
-      inputRef.current?.focus?.();
-      // also ensure scroll to end after focusing
-      scrollRef.current?.scrollToEnd?.({ animated: true });
-    }, 300);
-    return () => clearTimeout(t);
-  }, [userId]);
-
-  // Persist chat when history changes
   useEffect(() => {
     if (!chatKey) return;
-    (async () => {
-      try {
-        await AsyncStorage.setItem(chatKey, JSON.stringify(history));
-        // @ts-ignore
-        global._chatHistory = { ...(global._chatHistory || {}), [chatKey]: history };
-      } catch (e) {
-        console.warn('Failed to persist chat', e);
-      }
-    })();
+    AsyncStorage.setItem(chatKey, JSON.stringify(history)).catch(e => console.warn(e));
+    // @ts-ignore
+    global._chatHistory = { ...(global._chatHistory || {}), [chatKey]: history };
   }, [history, chatKey]);
 
-  // auto-scroll to bottom when history updates
   useEffect(() => {
-    scrollRef.current?.scrollToEnd?.({ animated: true });
-  }, [history]);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+  }, [history, loading]);
 
   const sendMessage = () => {
-    if (!message.trim() || !chatKey) return;
+    if (!message.trim()) return;
     const newMsg = { text: message.trim(), sender: "me", timestamp: Date.now() };
-    const updatedHistory = [...history, newMsg];
-    setHistory(updatedHistory);
-    // persisted by useEffect above
+    setHistory(prev => [...prev, newMsg]);
     setMessage("");
-    // small delay to ensure scroll after render
-    setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
   };
 
   const [previewVisible, setPreviewVisible] = useState(false);
@@ -139,310 +112,368 @@ export default function Chats() {
     setPreviewVisible(true);
   };
 
-  const pickImageFromCamera = async () => {
-    if (!chatKey) return;
+  const handleImagePick = async (mode: 'camera' | 'gallery') => {
     try {
-      // request camera permission; fall back to media library permission if camera permission API is missing
-      const permReq: any = ImagePicker as any;
-      const permRes = await (permReq.requestCameraPermissionsAsync ? permReq.requestCameraPermissionsAsync() : permReq.requestMediaLibraryPermissionsAsync());
-      const status = permRes?.status;
-      if (status !== 'granted') {
-        alert('Camera permission is required to take photos.');
+      const picker = ImagePicker as any;
+      const permissionResult = mode === 'camera' 
+        ? await picker.requestCameraPermissionsAsync()
+        : await picker.requestMediaLibraryPermissionsAsync();
+      
+      if (permissionResult.status !== 'granted') {
+        alert('Permission required to access camera/photos.');
         return;
       }
-      const launch: any = ImagePicker as any;
-      const result = await launch.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        quality: 0.7,
-      });
-      // older/newer API differences
-      const cancelled = (result as any).cancelled ?? (result as any).canceled;
-      const uri = (result as any).uri;
-      if (!cancelled && uri) {
-        const newMsg = { image: uri, sender: 'me', timestamp: Date.now() } as any;
-        const updatedHistory = [...history, newMsg];
-        setHistory(updatedHistory);
-        // small delay to ensure scroll after render
-        setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
+
+      const result = mode === 'camera' 
+        ? await picker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 })
+        : await picker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const uri = result.assets[0].uri;
+        const newMsg = { image: uri, sender: 'me', timestamp: Date.now() };
+        setHistory(prev => [...prev, newMsg]);
       }
     } catch (e) {
-      console.warn('Camera error', e);
+      console.warn('Image picker error', e);
     }
   };
 
-  const pickImageFromGallery = async () => {
-    if (!chatKey) return;
-    try {
-      const permReq: any = ImagePicker as any;
-      const permRes = await (permReq.requestMediaLibraryPermissionsAsync ? permReq.requestMediaLibraryPermissionsAsync() : permReq.requestCameraPermissionsAsync());
-      const status = permRes?.status;
-      if (status !== 'granted') {
-        alert('Media library permission is required to choose photos.');
-        return;
-      }
-      const launch: any = ImagePicker as any;
-      const result = await launch.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        quality: 0.7,
-      });
-      const cancelled = (result as any).cancelled ?? (result as any).canceled;
-      const uri = (result as any).uri;
-      if (!cancelled && uri) {
-        const newMsg = { image: uri, sender: 'me', timestamp: Date.now() } as any;
-        const updatedHistory = [...history, newMsg];
-        setHistory(updatedHistory);
-        setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: true }), 80);
-      }
-    } catch (e) {
-      console.warn('Gallery error', e);
-    }
-  };
+  const initials = userName ? userName.split(" ").map((n: string) => n[0]).join("").toUpperCase().slice(0, 2) : "?";
 
   return (
-    <KeyboardAvoidingView
-      style={styles.bgContainer}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 80}
+    <View
+      style={[
+        styles.container,
+        {
+          paddingTop: insets.top,
+          backgroundColor: isLight ? COLORS.background : COLORS.backgroundDark,
+        },
+      ]}
     >
-      <View style={styles.headerRow}>
-        <View style={{ position: "absolute", left: 16, top: 0, zIndex: 10 }}>
-          <TouchableOpacity onPress={() => router.push('/nav/feed')}>
-            <Image source={require("../../assets/images/react-logo.jpg")} style={{ width: 40, height: 40, borderRadius: 8 }} />
-          </TouchableOpacity>
-        </View>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <Text style={[styles.title]}>Chats</Text>
+      <StatusBar barStyle={isLight ? "dark-content" : "light-content"} />
+      
+      {/* Header */}
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: isLight ? COLORS.surface : COLORS.surfaceDark,
+            borderBottomColor: isLight ? COLORS.border : COLORS.borderDark,
+          },
+        ]}
+      >
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Ionicons
+            name="chevron-back"
+            size={24}
+            color={isLight ? COLORS.primary : COLORS.textLight}
+          />
+        </TouchableOpacity>
+        
+        <View style={styles.headerInfo}>
+          <Avatar initials={initials} size={36} style={{ marginRight: 8 }} />
+          <Text
+            style={[
+              styles.headerTitle,
+              { color: isLight ? COLORS.textPrimary : COLORS.textLight },
+            ]}
+            numberOfLines={1}
+          >
+            {userName || "Chat"}
+          </Text>
         </View>
       </View>
 
-      {userId && userName ? (
-        <View style={styles.chatCard}>
-          <Text style={styles.userTitle}>Chat with {userName}</Text>
-          <Text style={styles.userDetails}>User ID: {userId}</Text>
-
-            <ScrollView
-              ref={scrollRef}
-              style={styles.chatScroll}
-            contentContainerStyle={{ paddingBottom:  260, flexGrow: 1, justifyContent: 'flex-end' }}
-            >
-            {history.map((msg: { text?: string; image?: string; sender: string; timestamp?: number }, idx: number) => (
-              <View
-                key={idx}
-                style={[
-                  styles.msgRow,
-                  msg.sender === "me" ? styles.msgMe : styles.msgOther,
-                ]}
-              >
-                {msg.image ? (
-                  <TouchableOpacity onPress={() => openPreview(msg.image)}>
-                    <Image source={{ uri: msg.image }} style={styles.chatImage} />
-                  </TouchableOpacity>
-                ) : (
-                  <Text style={styles.msgText}>{msg.text}</Text>
-                )}
-                <Text style={styles.msgTime}>{msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString() : ''}</Text>
-              </View>
-            ))}
-          </ScrollView>
-              {/* Floating input pinned to screen bottom so it's not hidden by nav or card */}
-              <View
-                style={[
-                  styles.inputFloating,
-                  { bottom: Platform.OS === 'ios' ? 110 : 100, left: '5%', right: '5%' },
-                ]}
-              >
-                <View style={styles.iconGroup}>
-                  <TouchableOpacity onPress={pickImageFromCamera} style={[styles.iconBtn, { marginRight: -11 }]}>
-                    <Ionicons name="camera" size={22} color="#092f75" />
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={pickImageFromGallery} style={[styles.iconBtn, { marginLeft: 0 }]}>
-                    <MaterialIcons name="insert-drive-file" size={22} color="#092f75" />
-                  </TouchableOpacity>
-                </View>
-                <TextInput
-                  style={styles.input}
-                  value={message}
-                  onChangeText={setMessage}
-                  onSubmitEditing={sendMessage}
-                  ref={inputRef}
-                  placeholder="Type a message..."
-                  placeholderTextColor="#999"
-                />
-                <TouchableOpacity style={styles.sendBtn} onPress={sendMessage}>
-                  <Text style={styles.sendText}>Send</Text>
-                </TouchableOpacity>
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
         </View>
-      </View>
       ) : (
-        <Text style={styles.noChat}>Select a user to start chatting.</Text>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+        >
+          <ScrollView
+            ref={scrollRef}
+            style={[
+              styles.messagesList,
+              {
+                backgroundColor: isLight
+                  ? COLORS.background
+                  : COLORS.backgroundDark,
+              },
+            ]}
+            contentContainerStyle={styles.messagesContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {history.length === 0 ? (
+              <Text style={styles.emptyText}>No messages yet.</Text>
+            ) : (
+              history.map((msg, idx) => {
+                const isMe = msg.sender === 'me';
+                return (
+                  <View key={idx} style={[styles.bubbleRow, isMe ? styles.rowMe : styles.rowOther]}>
+                    {!isMe && <Avatar initials={initials} size={28} style={{ marginRight: 8, alignSelf: 'flex-end' }} />}
+                    <View
+                      style={[
+                        styles.bubble,
+                        isMe
+                          ? styles.bubbleMe
+                          : [
+                              styles.bubbleOther,
+                              {
+                                backgroundColor: isLight
+                                  ? COLORS.surface
+                                  : COLORS.surfaceDark,
+                              },
+                            ],
+                      ]}
+                    >
+                      {msg.image ? (
+                        <TouchableOpacity onPress={() => openPreview(msg.image)}>
+                          <Image source={{ uri: msg.image }} style={styles.msgImage} />
+                        </TouchableOpacity>
+                      ) : (
+                        <Text
+                          style={[
+                            styles.msgText,
+                            isMe
+                              ? styles.textMe
+                              : [
+                                  styles.textOther,
+                                  {
+                                    color: isLight
+                                      ? COLORS.textPrimary
+                                      : COLORS.textLight,
+                                  },
+                                ],
+                          ]}
+                        >
+                          {msg.text}
+                        </Text>
+                      )}
+                      <Text
+                        style={[
+                          styles.timeText,
+                          isMe
+                            ? styles.timeMe
+                            : [
+                                styles.timeOther,
+                                {
+                                  color: isLight
+                                    ? COLORS.textSecondary
+                                    : COLORS.textMuted,
+                                },
+                              ],
+                        ]}
+                      >
+                        {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+
+          <View
+            style={[
+              styles.inputContainer,
+              {
+                backgroundColor: isLight ? COLORS.surface : COLORS.surfaceDark,
+                borderTopColor: isLight ? COLORS.border : COLORS.borderDark,
+              },
+            ]}
+          >
+            <TouchableOpacity onPress={() => handleImagePick('camera')} style={styles.attachBtn}>
+              <Ionicons
+                name="camera-outline"
+                size={24}
+                color={isLight ? COLORS.textSecondary : COLORS.textMuted}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => handleImagePick('gallery')} style={styles.attachBtn}>
+              <Ionicons
+                name="image-outline"
+                size={24}
+                color={isLight ? COLORS.textSecondary : COLORS.textMuted}
+              />
+            </TouchableOpacity>
+            
+            <TextInput
+              ref={inputRef}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: isLight
+                    ? COLORS.background
+                    : COLORS.backgroundDark,
+                  color: isLight ? COLORS.textPrimary : COLORS.textLight,
+                },
+              ]}
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Type a message..."
+              placeholderTextColor={isLight ? COLORS.textSecondary : COLORS.textMuted}
+              multiline
+            />
+            
+            <TouchableOpacity 
+              onPress={sendMessage} 
+              style={[styles.sendBtn, !message.trim() && styles.sendBtnDisabled]}
+              disabled={!message.trim()}
+            >
+              <Ionicons name="send" size={20} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
       )}
-      <Modal visible={previewVisible} transparent animationType="fade">
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' }}>
-          <TouchableOpacity style={{ position: 'absolute', top: 40, right: 20 }} onPress={() => setPreviewVisible(false)}>
-            <Text style={{ color: '#fff', fontSize: 18 }}>Close</Text>
+
+      <Modal visible={previewVisible} transparent animationType="fade" onRequestClose={() => setPreviewVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity style={styles.closeModalBtn} onPress={() => setPreviewVisible(false)}>
+            <Ionicons name="close-circle" size={36} color="#fff" />
           </TouchableOpacity>
-          {previewUri ? <Image source={{ uri: previewUri }} style={{ width: '90%', height: '70%', borderRadius: 12 }} /> : null}
+          {previewUri && <Image source={{ uri: previewUri }} style={styles.fullImage} resizeMode="contain" />}
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bgContainer: {
+  container: {
     flex: 1,
-    backgroundColor: "#F3F1F8",
-    justifyContent: "flex-start",
-    alignItems: "center",
-    paddingTop: 32,
   },
-  headerRow: {
-    width: "100%",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: "bold",
-    color: "#092f75ff",
-    textAlign: "center",
-  },
-  chatCard: {
-    flex: 1,
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 20,
-    marginTop: 20,
-    width: "90%",
-    alignItems: "stretch",
-    justifyContent: "flex-start",
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  chatScroll: {
-    width: "100%",
-    flex: 1,
-    marginBottom: 10,
-  },
-  msgRow: {
-    marginBottom: 8,
-    padding: 8,
-    borderRadius: 8,
-    maxWidth: "80%",
-  },
-  msgMe: {
-    backgroundColor: "#E8EAF6",
-    alignSelf: "flex-end",
-  },
-  msgOther: {
-    backgroundColor: "#eee",
-    alignSelf: "flex-start",
-  },
-  msgText: {
-    fontSize: 16,
-    color: "#222",
-  },
-  msgTime: {
-    fontSize: 10,
-    color: "#888",
-    marginTop: 2,
-    textAlign: "right",
-  },
-  inputRow: {
+  header: {
     flexDirection: "row",
     alignItems: "center",
-    width: "100%",
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    height: 60,
   },
-  inputRowPinned: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'transparent',
+  backBtn: {
+    padding: 4,
+    marginRight: SPACING.sm,
   },
-  inputFloating: {
-    position: 'absolute',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff',
+  headerInfo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  headerTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: "bold",
+  },
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  messagesList: {
+    flex: 1,
+  },
+  messagesContent: {
+    padding: SPACING.md,
+    paddingBottom: SPACING.lg,
+  },
+  emptyText: {
+    textAlign: "center",
+    marginTop: SPACING.xl,
+  },
+  bubbleRow: {
+    flexDirection: "row",
+    marginBottom: SPACING.md,
+    alignItems: "flex-end",
+  },
+  rowMe: {
+    justifyContent: "flex-end",
+  },
+  rowOther: {
+    justifyContent: "flex-start",
+  },
+  bubble: {
+    maxWidth: "75%",
+    padding: SPACING.md,
+    borderRadius: 18,
+    ...SHADOWS.sm,
+  },
+  bubbleMe: {
+    backgroundColor: COLORS.primary,
+    borderBottomRightRadius: 4,
+  },
+  bubbleOther: {
+    borderBottomLeftRadius: 4,
+  },
+  msgText: {
+    fontSize: FONT_SIZES.md,
+    marginBottom: 4,
+  },
+  textMe: {
+    color: "#fff",
+  },
+  textOther: {
+  },
+  msgImage: {
+    width: 200,
+    height: 150,
     borderRadius: 12,
+  },
+  timeText: {
+    fontSize: 10,
+    alignSelf: "flex-end",
+  },
+  timeMe: {
+    color: "rgba(255,255,255,0.7)",
+  },
+  timeOther: {
+  },
+  inputContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: SPACING.sm,
+    borderTopWidth: 1,
+  },
+  attachBtn: {
     padding: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 6,
   },
   input: {
     flex: 1,
-    backgroundColor: "#F3F1F8",
-    borderRadius: 8,
-    padding: 8,
-    fontSize: 16,
-    marginRight: 8,
+    borderRadius: 20,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 8,
+    marginHorizontal: SPACING.sm,
+    maxHeight: 100,
   },
   sendBtn: {
-    backgroundColor: "#092f75ff",
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
+    backgroundColor: COLORS.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: "center",
+    alignItems: "center",
   },
-  sendText: {
-    color: "#fff",
-    fontWeight: "bold",
-    fontSize: 16,
+  sendBtnDisabled: {
+    backgroundColor: COLORS.textSecondary,
+    opacity: 0.5,
   },
-  userTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#092f75ff",
-    marginBottom: 8,
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.9)",
+    justifyContent: "center",
+    alignItems: "center",
   },
-  userDetails: {
-    fontSize: 16,
-    marginBottom: 12,
+  closeModalBtn: {
+    position: "absolute",
+    top: 50,
+    right: 20,
+    zIndex: 10,
   },
-  noChat: {
-    fontSize: 16,
-    color: "#888",
-    marginTop: 40,
-  },
-  cameraBtn: {
-    marginRight: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconBtn: {
-    marginRight: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: -10,
-  },
-  cameraText: {
-    fontSize: 20,
-  },
-  chatImage: {
-    width: 180,
-    height: 120,
-    borderRadius: 8,
-    resizeMode: 'cover',
+  fullImage: {
+    width: "100%",
+    height: "80%",
   },
 });
 

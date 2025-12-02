@@ -1,27 +1,69 @@
-import { faBell, faCommentDots, faHome, faPlusSquare, faUser } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
-import { useRouter } from "expo-router";
-import React from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { usePathname, useRouter } from "expo-router";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTheme } from "../_layout";
+import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
-const NAV_ITEMS = [
-  { label: "Home", icon: faHome, route: "/nav/feed" },
-  { label: "Report", icon: faPlusSquare, route: "/nav/report" },
-  { label: "Notifications", icon: faBell, route: "/nav/notifications" },
-  { label: "Chats", icon: faCommentDots, route: "/nav/chatsList" },
-  { label: "Profile", icon: faUser, route: "/nav/profile" },
+type IconName = "home" | "home-outline" | "add-circle" | "add-circle-outline" | "notifications" | "notifications-outline" | "chatbubbles" | "chatbubbles-outline" | "person" | "person-outline";
+
+const NAV_ITEMS: { label: string; icon: IconName; activeIcon: IconName; route: string }[] = [
+  { label: "Home", icon: "home-outline", activeIcon: "home", route: "/nav/feed" },
+  { label: "Report", icon: "add-circle-outline", activeIcon: "add-circle", route: "/nav/report" },
+  { label: "Alerts", icon: "notifications-outline", activeIcon: "notifications", route: "/nav/notifications" },
+  { label: "Chats", icon: "chatbubbles-outline", activeIcon: "chatbubbles", route: "/nav/chatsList" },
+  { label: "Profile", icon: "person-outline", activeIcon: "person", route: "/nav/profile" },
 ];
 
 export default function NavigationBar() {
   const router = useRouter();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+  const isLight = theme === "light";
+
   return (
-    <View style={styles.container}>
-      {NAV_ITEMS.map(item => (
-  <TouchableOpacity key={item.label} style={styles.navItem} onPress={() => router.push(item.route as any)}>
-          <FontAwesomeIcon icon={item.icon as any} size={24} color="#222" />
-          <Text style={styles.label}>{item.label}</Text>
-        </TouchableOpacity>
-      ))}
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: isLight ? COLORS.surface : COLORS.surfaceDark,
+          paddingBottom: Math.max(insets.bottom, SPACING.sm),
+          borderTopColor: isLight ? COLORS.border : COLORS.borderDark,
+        },
+        SHADOWS.lg,
+      ]}
+    >
+      {NAV_ITEMS.map((item) => {
+        const isActive = pathname === item.route || pathname.startsWith(item.route + "/");
+        return (
+          <TouchableOpacity
+            key={item.label}
+            style={styles.navItem}
+            onPress={() => router.push(item.route as any)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.iconContainer, isActive && styles.activeIconContainer]}>
+              <Ionicons
+                name={isActive ? item.activeIcon : item.icon}
+                size={24}
+                color={isActive ? COLORS.primary : isLight ? COLORS.textMuted : COLORS.textMuted}
+              />
+            </View>
+            <Text
+              style={[
+                styles.label,
+                {
+                  color: isActive ? COLORS.primary : isLight ? COLORS.textMuted : COLORS.textMuted,
+                  fontWeight: isActive ? "600" : "400",
+                },
+              ]}
+            >
+              {item.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 }
@@ -30,11 +72,9 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
     justifyContent: "space-around",
-    alignItems: "center",
-    backgroundColor: "#eee",
-    paddingVertical: 10,
+    alignItems: "flex-start",
+    paddingTop: SPACING.sm,
     borderTopWidth: 1,
-    borderColor: "#ccc",
     position: "absolute",
     left: 0,
     right: 0,
@@ -44,10 +84,20 @@ const styles = StyleSheet.create({
   navItem: {
     alignItems: "center",
     flex: 1,
+    paddingVertical: SPACING.xs,
+  },
+  iconContainer: {
+    width: 48,
+    height: 32,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: BORDER_RADIUS.lg,
+  },
+  activeIconContainer: {
+    backgroundColor: COLORS.primary + "15",
   },
   label: {
-    fontSize: 12,
-    color: "#222",
-    marginTop: 2,
+    fontSize: FONT_SIZES.xs,
+    marginTop: SPACING.xs,
   },
 });

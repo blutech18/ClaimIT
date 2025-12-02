@@ -1,14 +1,44 @@
-import { faSearch } from '@fortawesome/free-solid-svg-icons';
-import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+    Animated,
+    Dimensions,
+    Image,
+    RefreshControl,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native";
 import { useTheme } from "../_layout";
-import Avatar from "../components/Avatar";
+import Header from "../components/Header";
 import { getUser } from "../user/userStore";
 import { getAllPosts, subscribePosts } from "../utils/posts";
+import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
-const TABS = ["FEED", "LOST", "FOUND"];
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
+const TABS = [
+  { key: "FEED", label: "All", icon: "grid-outline" },
+  { key: "LOST", label: "Lost", icon: "search-outline" },
+  { key: "FOUND", label: "Found", icon: "checkmark-circle-outline" },
+];
+
+function timeAgo(timestamp: number): string {
+  const diff = Date.now() - timestamp;
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const days = Math.floor(hr / 24);
+  return `${days}d ago`;
+}
 
 export default function Feed() {
   const { theme } = useTheme();
@@ -17,29 +47,23 @@ export default function Feed() {
   const [activeTab, setActiveTab] = useState("FEED");
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
-  const [showProfile, setShowProfile] = useState<{ user: string; id: string; userImg?: string } | null>(null);
   const [posts, setPosts] = useState(() => getAllPosts() || []);
+  const [refreshing, setRefreshing] = useState(false);
   const isLight = theme === "light";
-  const styles = getStyles(isLight);
-  const scrollRef = useRef<any>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const searchAnim = useRef(new Animated.Value(0)).current;
 
-  // if a postId param is provided, attempt to scroll to it after posts load
   useEffect(() => {
     const idParam = params?.postId;
     if (!idParam) return;
-    // small timeout to allow rendering
     setTimeout(() => {
       try {
-        // find index of post
         const all = getAllPosts();
-        const idx = all.findIndex(p => p.id === (Array.isArray(idParam) ? idParam[0] : idParam));
+        const idx = all.findIndex((p) => p.id === (Array.isArray(idParam) ? idParam[0] : idParam));
         if (idx !== -1 && scrollRef.current) {
-          // approximate scroll position based on card height (assume 220px per card)
-          scrollRef.current.scrollTo({ y: idx * 260, animated: true });
+          scrollRef.current.scrollTo({ y: idx * 280, animated: true });
         }
-      } catch (e) {
-        // ignore
-      }
+      } catch (e) {}
     }, 300);
   }, [params]);
 
@@ -49,306 +73,488 @@ export default function Feed() {
     return unsub;
   }, []);
 
+  useEffect(() => {
+    Animated.timing(searchAnim, {
+      toValue: showSearch ? 1 : 0,
+      duration: 200,
+      useNativeDriver: false,
+    }).start();
+  }, [showSearch]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await new Promise((r) => setTimeout(r, 500));
+    setPosts(getAllPosts());
+    setRefreshing(false);
+  };
+
+  const filteredPosts = posts
+    .filter((post) => (activeTab === "FEED" ? true : post.type.toUpperCase() === activeTab))
+    .filter((post) => (post.item || "").toLowerCase().includes(search.toLowerCase()));
+
+  const searchHeight = searchAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 56],
+  });
+
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.headerRow}>
-        <TouchableOpacity onPress={() => setActiveTab("FEED")}> 
-          <Image source={require("../../assets/images/react-logo.jpg")} style={styles.logo} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Claim It</Text>
-        <TouchableOpacity style={styles.searchIcon} onPress={() => setShowSearch(!showSearch)}>
-          <FontAwesomeIcon icon={faSearch as any} size={22} color={isLight ? "#092f75ff" : "#fff"} />
-        </TouchableOpacity>
-      </View>
+    <View style={[styles.container, { backgroundColor: isLight ? COLORS.background : COLORS.backgroundDark }]}>
+      <StatusBar barStyle={isLight ? "dark-content" : "light-content"} />
+      <Header />
 
-      {/* Search Bar */}
-      {showSearch && (
-        <View style={styles.searchBarRow}>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search posts..."
-            placeholderTextColor={isLight ? "#666" : "#aaa"}
-            value={search}
-            onChangeText={setSearch}
-          />
-        </View>
-      )}
-
-      {/* Tabs */}
-      <View style={styles.tabsRow}>
-        {TABS.map((tab) => (
-          <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)}>
-            <Text style={[styles.tabText, activeTab === tab && styles.activeTab]}>
-              {tab}
-            </Text>
+      {/* Search and Tabs Section */}
+      <LinearGradient
+        colors={isLight ? [COLORS.surface, COLORS.background] : [COLORS.surfaceDark, COLORS.backgroundDark]}
+        style={[
+          styles.controlsSection,
+          {
+            borderBottomColor: isLight ? COLORS.border : COLORS.borderDark,
+          },
+        ]}
+      >
+        {/* Tabs and Search in Same Row */}
+        <View style={styles.tabsRow}>
+          <View style={styles.tabsContainer}>
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[
+                    styles.tab,
+                    {
+                      borderColor: isLight ? COLORS.primary : COLORS.textDark,
+                    },
+                    isActive && { backgroundColor: COLORS.primary },
+                  ]}
+                  onPress={() => setActiveTab(tab.key)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={tab.icon as any}
+                    size={16}
+                    color={
+                      isActive
+                        ? COLORS.textLight
+                        : isLight
+                        ? COLORS.primary
+                        : COLORS.textLight
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.tabText,
+                      {
+                        color: isActive
+                          ? COLORS.textLight
+                          : isLight
+                          ? COLORS.primary
+                          : COLORS.textLight,
+                      },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          
+          <TouchableOpacity
+            style={[styles.searchButton, { backgroundColor: isLight ? COLORS.background : COLORS.backgroundDark }]}
+            onPress={() => setShowSearch(!showSearch)}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={showSearch ? "close" : "search"}
+              size={20}
+              color={isLight ? COLORS.primary : COLORS.textLight}
+            />
           </TouchableOpacity>
-        ))}
-      </View>
+        </View>
+
+        {/* Animated Search Bar */}
+        <Animated.View style={[styles.searchContainer, { height: searchHeight, opacity: searchAnim }]}>
+          <View style={[styles.searchInputContainer, { backgroundColor: isLight ? COLORS.surface : COLORS.surfaceDark }]}>
+            <Ionicons name="search" size={18} color={COLORS.textMuted} />
+            <TextInput
+              style={[styles.searchInput, { color: isLight ? COLORS.textPrimary : COLORS.textLight }]}
+              placeholder="Search items..."
+              placeholderTextColor={COLORS.textMuted}
+              value={search}
+              onChangeText={setSearch}
+              autoFocus={showSearch}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch("")}>
+                <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </Animated.View>
+      </LinearGradient>
 
       {/* Feed */}
-  <ScrollView ref={scrollRef} style={styles.feedScroll} showsVerticalScrollIndicator={false}>
-        {(posts || [])
-          .filter((post) => (activeTab === "FEED" ? true : post.type.toUpperCase() === activeTab))
-          .filter((post) => (post.item || "").toLowerCase().includes(search.toLowerCase()))
-          .map((post) => {
-            const owner = getUser(post.ownerId);
-            const ownerName = owner?.name || post.ownerId;
-            const initials = ownerName ? ownerName.split(" ").map(n => n[0]).join("").toUpperCase() : "?";
-            const relTime = (() => {
-              const diff = Date.now() - post.timestamp;
-              const sec = Math.floor(diff / 1000);
-              if (sec < 60) return `${sec}s ago`;
-              const min = Math.floor(sec / 60);
-              if (min < 60) return `${min}m ago`;
-              const hr = Math.floor(min / 60);
-              if (hr < 24) return `${hr}h ago`;
-              const days = Math.floor(hr / 24);
-              return `${days}d ago`;
-            })();
-
-            return (
-              <View key={post.id} style={styles.postCard}>
-                <View style={styles.postHeader}>
-                  <Avatar initials={initials} size={45} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={post.type === 'lost' ? styles.lostText : styles.foundText}>
-                      {ownerName} • {post.type === 'lost' ? 'Lost' : 'Found'}
-                    </Text>
-                    <Text style={styles.timeText}>{relTime}</Text>
-                  </View>
-                </View>
-
-                <Text style={styles.itemText}>{post.item}</Text>
-                <Text style={styles.descText}>{post.description}</Text>
-                <Text style={styles.placeText}>📍 {post.location || '-'}</Text>
-                <Text style={styles.timeSmall}>🕒 {new Date(post.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
-
-                <TouchableOpacity
-                  style={styles.chatButton}
-                  onPress={() => router.push({ pathname: "/nav/chats", params: { userId: post.ownerId, userName: ownerName } })}
-                >
-                  <Text style={styles.chatButtonText}>Chat</Text>
-                </TouchableOpacity>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.feedScroll}
+        contentContainerStyle={[styles.feedContent, { paddingBottom: 120 }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />
+        }
+      >
+        {filteredPosts.length === 0 ? (
+          <View style={styles.emptyState}>
+            <View style={styles.emptyIconWrapper}>
+              <View style={[styles.emptyIconRing, { borderColor: COLORS.primary + "20" }]} />
+              <View style={[styles.emptyIcon, { backgroundColor: COLORS.primary + "15" }]}>
+                <Ionicons name="document-text-outline" size={48} color={COLORS.primary} />
               </View>
-            );
-          })}
-      </ScrollView>
-
-      {/* Profile Popup (unused but kept) */}
-      {showProfile && (
-        <View style={styles.profileModal}>
-          {showProfile.userImg ? (
-            <Image source={{ uri: showProfile.userImg }} style={styles.modalAvatar} />
-          ) : (
-            <View style={styles.userPlaceholder}>
-              <Text style={styles.initialText}>{showProfile.user[0].toUpperCase()}</Text>
             </View>
-          )}
-          <Text style={styles.modalName}>{showProfile.user}</Text>
-          <TouchableOpacity
-            style={styles.modalChatBtn}
-            onPress={() => {
-              setShowProfile(null);
-              router.push({ pathname: "/nav/chats", params: { userId: showProfile.id, userName: showProfile.user } });
-            }}
-          >
-            <Text style={styles.modalChatText}>Message</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setShowProfile(null)}>
-            <Text style={styles.closeText}>Close</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+            <Text style={[styles.emptyTitle, { color: isLight ? COLORS.textPrimary : COLORS.textLight }]}>
+              No items found
+            </Text>
+            <Text style={[styles.emptyText, { color: isLight ? COLORS.textSecondary : COLORS.textMuted }]}>
+              {search ? "Try a different search term" : "Be the first to report an item!"}
+            </Text>
+            <View style={styles.emptyDecorations}>
+              <View style={[styles.emptyDot, { backgroundColor: COLORS.primary }]} />
+              <View style={[styles.emptyDot, { backgroundColor: COLORS.accent }]} />
+              <View style={[styles.emptyDot, { backgroundColor: COLORS.primary }]} />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.gridContainer}>
+            {filteredPosts.map((post) => {
+              const owner = getUser(post.ownerId);
+              const ownerName = owner?.name || post.ownerId;
+              const isLost = post.type === "lost";
+
+              return (
+                <TouchableOpacity
+                  key={post.id}
+                  style={[styles.gridCard, { backgroundColor: isLight ? COLORS.surface : COLORS.surfaceDark }, SHADOWS.md]}
+                  activeOpacity={0.9}
+                  onPress={() =>
+                    router.push({ pathname: "/nav/chats", params: { userId: post.ownerId, userName: ownerName } })
+                  }
+                >
+                  {/* Image or Placeholder */}
+                  <View style={styles.gridImageContainer}>
+                    {post.imageUri ? (
+                      <Image source={{ uri: post.imageUri }} style={styles.gridImage} />
+                    ) : (
+                      <View style={[styles.imagePlaceholder, { backgroundColor: isLost ? COLORS.lost + "20" : COLORS.found + "20" }]}>
+                        <Ionicons name={isLost ? "search" : "checkmark-circle"} size={48} color={isLost ? COLORS.lost : COLORS.found} />
+                      </View>
+                    )}
+                    {/* Status Badge */}
+                    <View style={[styles.gridStatusBadge, { backgroundColor: isLost ? COLORS.lost : COLORS.found }]}>
+                      <Text style={[styles.gridStatusText, { color: COLORS.textLight }]}>
+                        {isLost ? "LOST" : "FOUND"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Content */}
+                  <View style={styles.gridContent}>
+                    <Text style={[styles.gridItemText, { color: isLight ? COLORS.textPrimary : COLORS.textLight }]} numberOfLines={1}>
+                      {post.item}
+                    </Text>
+                    {post.location && (
+                      <View style={styles.gridMetaRow}>
+                        <Ionicons name="location-outline" size={12} color={COLORS.textMuted} />
+                        <Text style={[styles.gridMetaText, { color: COLORS.textMuted }]} numberOfLines={1}>
+                          {post.location}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={styles.gridMetaRow}>
+                      <Ionicons name="time-outline" size={12} color={COLORS.textMuted} />
+                      <Text style={[styles.gridMetaText, { color: COLORS.textMuted }]}>
+                        {new Date(post.timestamp).toLocaleDateString()}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
-function getStyles(isLight: boolean) {
-  return StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: isLight ? "#F3F1F8" : "#121212",
-      paddingTop: 50,
-    },
-    headerRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 20,
-      marginBottom: 10,
-    },
-    logo: {
-      width: 40,
-      height: 40,
-      borderRadius: 10,
-    },
-    title: {
-      fontSize: 24,
-      fontWeight: "bold",
-      color: "#092f75ff",
-      textAlign: "center",
-    },
-    searchIcon: {
-      backgroundColor: isLight ? "#fff" : "#333",
-      borderRadius: 20,
-      padding: 8,
-      elevation: 3,
-    },
-    searchBarRow: {
-      paddingHorizontal: 20,
-      marginBottom: 10,
-    },
-    searchInput: {
-      backgroundColor: isLight ? "#fff" : "#1f1f1f",
-      borderRadius: 10,
-      padding: 10,
-      fontSize: 16,
-      color: isLight ? "#222" : "#fff",
-    },
-    tabsRow: {
-      flexDirection: "row",
-      justifyContent: "center",
-      marginBottom: 10,
-    },
-    tabText: {
-      fontSize: 18,
-      marginHorizontal: 10,
-      color: "#092f75ff",
-      opacity: 0.6,
-      fontWeight: "bold",
-    },
-    activeTab: {
-      opacity: 1,
-      textDecorationLine: "underline",
-    },
-    feedScroll: {
-      flex: 1,
-      paddingHorizontal: 20,
-    },
-    postCard: {
-      backgroundColor: isLight ? "#fff" : "#1f1f1f",
-      borderRadius: 16,
-      padding: 16,
-      marginBottom: 16,
-      shadowColor: "#000",
-      shadowOpacity: 0.1,
-      shadowRadius: 5,
-      elevation: 3,
-    },
-    postHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      marginBottom: 10,
-    },
-    userImg: {
-      width: 45,
-      height: 45,
-      borderRadius: 25,
-      marginRight: 10,
-    },
-    userPlaceholder: {
-      width: 45,
-      height: 45,
-      borderRadius: 25,
-      backgroundColor: "#092f75ff",
-      justifyContent: "center",
-      alignItems: "center",
-      marginRight: 10,
-    },
-    initialText: {
-      color: "#fff",
-      fontWeight: "bold",
-      fontSize: 18,
-    },
-    lostText: {
-      color: "#e63946",
-      fontWeight: "bold",
-      fontSize: 16,
-    },
-    foundText: {
-      color: "#06d6a0",
-      fontWeight: "bold",
-      fontSize: 16,
-    },
-    timeText: {
-      color: "#888",
-      fontSize: 14,
-    },
-    itemText: {
-      fontSize: 18,
-      fontWeight: "bold",
-      color: isLight ? "#000" : "#fff",
-      marginTop: 5,
-    },
-    descText: {
-      color: isLight ? "#444" : "#ddd",
-      marginTop: 4,
-    },
-    placeText: {
-      color: isLight ? "#333" : "#ccc",
-      marginTop: 4,
-    },
-    timeSmall: {
-      color: "#888",
-      fontSize: 13,
-      marginTop: 2,
-    },
-    chatButton: {
-      marginTop: 10,
-      backgroundColor: "#092f75ff",
-      borderRadius: 8,
-      paddingVertical: 8,
-      alignItems: "center",
-    },
-    chatButtonText: {
-      color: "#fff",
-      fontWeight: "bold",
-      fontSize: 16,
-    },
-    profileModal: {
-      position: "absolute",
-      top: "35%",
-      left: 20,
-      right: 20,
-      backgroundColor: isLight ? "#fff" : "#1f1f1f",
-      borderRadius: 16,
-      padding: 20,
-      alignItems: "center",
-      shadowColor: "#000",
-      shadowOpacity: 0.3,
-      shadowRadius: 8,
-      elevation: 10,
-    },
-    modalAvatar: {
-      width: 90,
-      height: 90,
-      borderRadius: 45,
-      marginBottom: 10,
-    },
-    modalName: {
-      fontSize: 20,
-      fontWeight: "bold",
-      color: isLight ? "#000" : "#fff",
-      marginBottom: 10,
-    },
-    modalChatBtn: {
-      backgroundColor: "#092f75ff",
-      paddingVertical: 8,
-      borderRadius: 8,
-      width: 120,
-      alignItems: "center",
-      marginBottom: 10,
-    },
-    modalChatText: {
-      color: "#fff",
-      fontWeight: "bold",
-      fontSize: 16,
-    },
-    closeText: {
-      color: "#092f75ff",
-      fontWeight: "bold",
-      fontSize: 16,
-    },
-  });
-}
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  controlsSection: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  tabsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  searchButton: {
+    width: 44,
+    height: 44,
+    borderRadius: BORDER_RADIUS.md,
+    justifyContent: "center",
+    alignItems: "center",
+    ...SHADOWS.sm,
+  },
+  searchContainer: {
+    overflow: "hidden",
+    marginBottom: SPACING.sm,
+  },
+  searchInputContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACING.md,
+    height: 48,
+    borderRadius: BORDER_RADIUS.md,
+    gap: SPACING.sm,
+    ...SHADOWS.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: FONT_SIZES.md,
+    height: "100%",
+  },
+  tabsContainer: {
+    flex: 1,
+    flexDirection: "row",
+    gap: SPACING.sm,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: "transparent",
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    gap: SPACING.xs,
+  },
+  tabText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: "600",
+  },
+  feedScroll: {
+    flex: 1,
+  },
+  feedContent: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+  },
+  gridContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  gridCard: {
+    width: "48%",
+    borderRadius: BORDER_RADIUS.lg,
+    marginBottom: SPACING.md,
+    overflow: "hidden",
+  },
+  gridImageContainer: {
+    position: "relative",
+    width: "100%",
+    height: 160,
+  },
+  gridImage: {
+    width: "100%",
+    height: "100%",
+    resizeMode: "cover",
+  },
+  imagePlaceholder: {
+    width: "100%",
+    height: "100%",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  gridStatusBadge: {
+    position: "absolute",
+    top: SPACING.xs,
+    right: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.sm,
+  },
+  gridStatusText: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  gridContent: {
+    padding: SPACING.sm,
+  },
+  gridItemText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: "700",
+    marginBottom: SPACING.xs,
+  },
+  gridMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 2,
+  },
+  gridMetaText: {
+    fontSize: FONT_SIZES.xs,
+    flex: 1,
+  },
+  emptyState: {
+    alignItems: "center",
+    paddingTop: 60,
+  },
+  emptyIconWrapper: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: SPACING.lg,
+  },
+  emptyIconRing: {
+    position: "absolute",
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 2,
+    borderStyle: "dashed",
+  },
+  emptyIcon: {
+    width: 96,
+    height: 96,
+    borderRadius: BORDER_RADIUS.xxl,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  emptyTitle: {
+    fontSize: FONT_SIZES.xl,
+    fontWeight: "700",
+    marginBottom: SPACING.xs,
+  },
+  emptyText: {
+    fontSize: FONT_SIZES.md,
+    textAlign: "center",
+    marginBottom: SPACING.lg,
+  },
+  emptyDecorations: {
+    flexDirection: "row",
+    gap: SPACING.sm,
+    marginTop: SPACING.md,
+  },
+  emptyDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  postCard: {
+    borderRadius: BORDER_RADIUS.lg,
+    padding: SPACING.lg,
+    marginBottom: SPACING.md,
+  },
+  statusBadge: {
+    position: "absolute",
+    top: SPACING.md,
+    right: SPACING.md,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: BORDER_RADIUS.sm,
+    gap: 4,
+  },
+  lostBadge: {
+    backgroundColor: COLORS.lost + "15",
+  },
+  foundBadge: {
+    backgroundColor: COLORS.found + "15",
+  },
+  statusText: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  postHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: SPACING.md,
+    gap: SPACING.md,
+  },
+  postHeaderInfo: {
+    flex: 1,
+  },
+  ownerName: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: "600",
+  },
+  timeText: {
+    fontSize: FONT_SIZES.sm,
+  },
+  itemText: {
+    fontSize: FONT_SIZES.xl,
+    fontWeight: "700",
+    marginBottom: SPACING.xs,
+  },
+  descText: {
+    fontSize: FONT_SIZES.md,
+    lineHeight: 22,
+    marginBottom: SPACING.md,
+  },
+  metaContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: SPACING.lg,
+    marginBottom: SPACING.md,
+  },
+  metaItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.xs,
+  },
+  metaText: {
+    fontSize: FONT_SIZES.sm,
+  },
+  chatButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.primary,
+    paddingVertical: SPACING.md,
+    borderRadius: BORDER_RADIUS.md,
+    gap: SPACING.sm,
+    ...SHADOWS.sm,
+  },
+  chatButtonText: {
+    color: COLORS.textLight,
+    fontSize: FONT_SIZES.md,
+    fontWeight: "600",
+  },
+  imageContainer: {
+    width: "100%",
+    height: 200,
+    borderRadius: BORDER_RADIUS.md,
+    overflow: "hidden",
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.border,
+  },
+  postImage: {
+    width: "100%",
+    height: "100%",
+    resizeMode: "cover",
+  },
+});

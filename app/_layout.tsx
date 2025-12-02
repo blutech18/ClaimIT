@@ -22,7 +22,7 @@ export default function RootLayout() {
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
       <UserProvider>
-        <Stack />
+        <Stack screenOptions={{ headerShown: false }} />
         {/* NavigationBar at the bottom — only on /nav routes */}
         {isNavRoute && <NavigationBar />}
       </UserProvider>

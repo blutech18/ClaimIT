@@ -10,6 +10,7 @@ export interface Post {
   type: "lost" | "found";
   ownerId: string;
   timestamp: number;
+  imageUri?: string;
 }
 
 // ✅ Single posts array (not duplicated)
