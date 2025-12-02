@@ -5,10 +5,14 @@ import { useTheme } from "../_layout";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
 interface HeaderProps {
+  // When false, hides the small brand logo and only shows the title text.
   showLogo?: boolean;
+  // Text displayed next to the logo; defaults to the app name.
   title?: string;
 }
 
+// Reusable top header component used on most screens.
+// It also exposes a theme toggle button that flips the global ThemeContext.
 export default function Header({ showLogo = true, title = "ClaimIt" }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -19,6 +23,7 @@ export default function Header({ showLogo = true, title = "ClaimIt" }: HeaderPro
       style={[
         styles.container,
         {
+          // Respect device safe-area (e.g. notch) and apply theme-aware colors.
           paddingTop: insets.top + SPACING.md,
           backgroundColor: isLight ? "#FFFFFF" : COLORS.surfaceDark,
           borderBottomColor: isLight ? COLORS.border : COLORS.borderDark,

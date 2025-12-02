@@ -18,6 +18,9 @@ import Header from "./components/Header";
 import { useUser } from "./user/userContext";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "./utils/theme";
 
+// Landing / splash screen.
+// If a user is already logged in we immediately skip to the main feed;
+// otherwise we present the marketing hero + auth CTAs.
 export default function Index() {
   const router = useRouter();
   const { theme } = useTheme();
@@ -28,6 +31,7 @@ export default function Index() {
   const floatAnim2 = useRef(new Animated.Value(0)).current;
   const floatAnim3 = useRef(new Animated.Value(0)).current;
 
+  // Guard-like behavior: redirect authenticated users straight to the dashboard.
   useEffect(() => {
     if (user) {
       router.replace("./nav/feed");

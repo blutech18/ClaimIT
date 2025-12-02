@@ -7,6 +7,8 @@ import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/th
 
 type IconName = "home" | "home-outline" | "add-circle" | "add-circle-outline" | "notifications" | "notifications-outline" | "chatbubbles" | "chatbubbles-outline" | "person" | "person-outline";
 
+// Configuration for the "tabs" shown in the bottom navigation bar.
+// Each entry maps a label + icon pair to a /nav/* route.
 const NAV_ITEMS: { label: string; icon: IconName; activeIcon: IconName; route: string }[] = [
   { label: "Home", icon: "home-outline", activeIcon: "home", route: "/nav/feed" },
   { label: "Report", icon: "add-circle-outline", activeIcon: "add-circle", route: "/nav/report" },
@@ -15,6 +17,7 @@ const NAV_ITEMS: { label: string; icon: IconName; activeIcon: IconName; route: s
   { label: "Profile", icon: "person-outline", activeIcon: "person", route: "/nav/profile" },
 ];
 
+// NavigationBar behaves like a tab bar for all /nav/* screens.
 export default function NavigationBar() {
   const router = useRouter();
   const pathname = usePathname();
@@ -35,6 +38,7 @@ export default function NavigationBar() {
       ]}
     >
       {NAV_ITEMS.map((item) => {
+        // Consider the tab active if we are exactly on the route or a nested child route.
         const isActive = pathname === item.route || pathname.startsWith(item.route + "/");
         return (
           <TouchableOpacity

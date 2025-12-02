@@ -20,6 +20,8 @@ import { useUser } from "./user/userContext";
 import { getUser, setCurrentUser, User as StoreUser } from "./user/userStore";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "./utils/theme";
 
+// Login screen: looks up a sample user by studentId/password and,
+// on success, updates global UserContext + AsyncStorage then routes to /nav/feed.
 export default function Login() {
   const [form, setForm] = useState({ studentId: "", password: "" });
   const [feedback, setFeedback] = useState("");
@@ -30,11 +32,13 @@ export default function Login() {
   const { theme } = useTheme();
   const isLight = theme === "light";
 
+  // Update a single form field and clear any previous feedback message.
   const handleChange = (key: string, value: string) => {
     setForm({ ...form, [key]: value });
     if (feedback) setFeedback("");
   };
 
+  // Attempt to authenticate against the in-memory userStore.
   const handleLogin = async () => {
     if (!form.studentId.trim() || !form.password.trim()) {
       setFeedback("Please fill in all fields.");

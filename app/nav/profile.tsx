@@ -23,6 +23,8 @@ import { accounts, logout, setCurrentUser } from "../user/userStore";
 import { deletePost, getPostsByOwner, subscribePosts, updatePost } from "../utils/posts";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
+// Profile screen: guarded by auth; lets the user view/update their info,
+// manage their avatar, and see/edit all of their own posts ("My Activity").
 export default function Profile() {
   const router = useRouter();
   const { user: ctxUser, setUser: setCtxUser, loading } = useUser();
@@ -48,12 +50,15 @@ export default function Profile() {
   const [postForm, setPostForm] = useState({ item: "", description: "", location: "" });
   const [optionsPost, setOptionsPost] = useState<any | null>(null);
 
+  // Simple route-guard: once we've finished loading and there is no user,
+  // send the visitor back to the Login screen.
   useEffect(() => {
     if (!loading && !ctxUser) router.replace("/login");
   }, [ctxUser, loading, router]);
 
   const primaryUser = localUser || ctxUser || null;
 
+  // Load avatar + subscribe to the user's posts whenever the active studentId changes.
   useEffect(() => {
     let mounted = true;
     (async () => {

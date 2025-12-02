@@ -22,6 +22,8 @@ import Avatar from "../components/Avatar";
 import { useTheme } from "../_layout";
 import { COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
+// Chats screen: one-on-one conversation view for a specific user (owner of a post).
+// Message history is persisted per-user under chat_{userId} in AsyncStorage.
 export default function Chats() {
   const params = useLocalSearchParams();
   const router = useRouter();
@@ -32,7 +34,9 @@ export default function Chats() {
   const userId = Array.isArray(params.userId) ? params.userId[0] : params.userId;
   const userName = Array.isArray(params.userName) ? params.userName[0] : params.userName;
 
+  // Unique key for storing this conversation's history in AsyncStorage.
   const chatKey = userId ? `chat_${userId}` : undefined;
+  // Keep a simple in-memory global cache so navigation between chats feels instant.
   // @ts-ignore
   if (!global._chatHistory) global._chatHistory = {};
   // @ts-ignore
@@ -44,6 +48,7 @@ export default function Chats() {
   const scrollRef = useRef<ScrollView>(null);
   const inputRef = useRef<TextInput>(null);
 
+  // On mount: restore chat history for this user from AsyncStorage or seed a friendly first message.
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -85,6 +90,8 @@ export default function Chats() {
     return () => { mounted = false; };
   }, [chatKey, userName]);
 
+  // Whenever the local history array changes, mirror it back to AsyncStorage and
+  // into the global cache so ChatsList can pick up fresh previews.
   useEffect(() => {
     if (!chatKey) return;
     AsyncStorage.setItem(chatKey, JSON.stringify(history)).catch(e => console.warn(e));
@@ -92,10 +99,12 @@ export default function Chats() {
     global._chatHistory = { ...(global._chatHistory || {}), [chatKey]: history };
   }, [history, chatKey]);
 
+  // Auto-scroll to the latest message after changes or initial load.
   useEffect(() => {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
   }, [history, loading]);
 
+  // Push a new "me" text message into the current chat thread.
   const sendMessage = () => {
     if (!message.trim()) return;
     const newMsg = { text: message.trim(), sender: "me", timestamp: Date.now() };

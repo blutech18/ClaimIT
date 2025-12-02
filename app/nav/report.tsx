@@ -28,16 +28,20 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'
 const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
+// Report screen: lets an authenticated user create a LOST or FOUND post.
+// This screen is "guarded" at submit-time by checking the global user from UserContext.
 export default function Report() {
   const [tab, setTab] = useState<ReportType>(null);
   const [form, setForm] = useState({ item: "", details: "", place: "", time: "" });
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  // Pull the logged-in user from context so we can attach their studentId to new posts.
   const { user } = useUser();
   const { theme } = useTheme();
   const isLight = theme === "light";
 
+  // Validate the form and, if the user is logged in, create a new post in the shared posts store.
   const handlePost = async () => {
     if (!tab) return;
     if (!user) {

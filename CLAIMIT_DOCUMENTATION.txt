@@ -1,0 +1,304 @@
+CLAIMIT REACT NATIVE APP - ARCHITECTURE & FLOW
+==============================================
+
+1. OVERVIEW
+-----------
+- **Goal**: Provide a Lost & Found style mobile app ("ClaimIt") demonstrating React Native core concepts: functional components, hooks, context-based state, navigation (stack + tab-like bottom bar), and guarded routes based on authentication.
+- **Tech Stack**: Expo + React Native, `expo-router` for navigation, AsyncStorage for lightweight persistence, custom `UserContext` and `ThemeContext` for global state.
+- **Main User Flow**:
+  - Splash / Landing (`app/index.tsx`)
+  - Auth (`app/login.tsx`, `app/signup.tsx`)
+  - Auth-guarded main area under `/nav/*` (Feed, Report, Notifications, Chats, Profile) with a persistent bottom navigation bar.
+
+
+2. CORE CONCEPTS MAPPED TO REQUIREMENTS
+---------------------------------------
+- **Functional Components**
+  - All screens are functional components: e.g. `Index`, `Login`, `Signup`, `Feed`, `Report`, `Notifications`, `ChatsList`, `Chats`, `Profile`.
+- **Hooks & State Management**
+  - `useState`: used heavily for local UI state (form fields, loading flags, animation state, tab selections, image URIs, etc.).
+    - Examples: `Login` (form, feedback, loading), `Signup` (form, feedback), `Report` (tab selection, form, image), `Profile` (editing state, avatar, posts), `Feed` (filters, search), `Chats` (message input & history).
+  - `useEffect`: network / storage side effects and subscriptions.
+    - Examples: restoring user session, reacting to theme/user changes, loading chat history from AsyncStorage, subscribing to the posts store.
+  - **Context (`useContext`)**
+    - `ThemeContext` in `_layout.tsx` exposes `theme` and `toggleTheme`, consumed by most screens and `Header`.
+    - `UserContext` in `app/user/userContext.tsx` wraps the app and exposes `user`, `setUser`, and `loading` for authentication-aware flows.
+- **Props**
+  - Presentational components receive data via props:
+    - `Header` (`title`, `showLogo`) to adapt per screen.
+    - `Avatar` (`uri`, `initials`, `size`, `showBorder`) for consistent avatars.
+    - `PostOptionsModal` (`post`, callbacks) for actions on posts.
+- **Navigation**
+  - **Stack Navigation** via `expo-router` `Stack` in `_layout.tsx`.
+    - High-level stack: splash/landing (`/`), `/login`, `/signup`, `/nav/*` group.
+  - **Tab Navigation** (Dashboard-style)
+    - Implemented as a custom bottom bar (`NavigationBar`) rendered only for `/nav/*` routes.
+    - Tabs:
+      - `/nav/feed` (Home)
+      - `/nav/report` (Report Lost/Found)
+      - `/nav/notifications` (Activity stream)
+      - `/nav/chatsList` (Messages list)
+      - `/nav/profile` (User profile & settings)
+  - **Guarded Routes / Auth Checks**
+    - `UserProvider` restores user from AsyncStorage (`restoreUser`) and exposes `loading` and `user`.
+    - **Landing redirect**: `Index` checks `user`; if logged in, it redirects immediately to `/nav/feed`.
+    - **Profile guard**: `Profile` waits for `loading` to finish; if no `ctxUser`, it redirects to `/login`.
+    - **Report guard**: `Report` checks `user` before posting; if not signed in, alerts and redirects to `/login`.
+    - Together these checks restrict protected actions and profile access to logged-in users.
+
+
+3. FILE STRUCTURE & RESPONSIBILITIES
+------------------------------------
+
+3.1 Root Layout & Global Contexts
+---------------------------------
+- `app/_layout.tsx`
+  - Wraps the app in:
+    - `ThemeContext.Provider` (light/dark theme state).
+    - `UserProvider` (restored current user session).
+  - Defines the root `Stack` navigation (provided by `expo-router`).
+  - Uses `useSegments` to detect whether the current route belongs to the `/nav` group; if so, renders `NavigationBar` at the bottom.
+  - **Key responsibilities**:
+    - Global UI theme management.
+    - Global authentication state & session restoration.
+    - Setting up the stack navigation container.
+    - Conditional tab bar rendering for dashboard screens.
+
+- `app/user/userContext.tsx`
+  - Declares `UserContext` with `{ user, setUser, loading }`.
+  - On mount:
+    - Calls `restoreUser()` from `userStore` to attempt loading a persisted session.
+    - Sets `user` and `loading` accordingly.
+  - Overrides `setUser` to also persist via `setCurrentUser`, so any login/logout/profile updates sync with storage.
+  - **Used by**: `Index`, `Login`, `Signup` (indirect), `Profile`, `Report`, and potentially other screens for auth-aware logic.
+
+- `app/user/userStore.tsx`
+  - In-memory sample accounts plus AsyncStorage-backed `currentUser`.
+  - Exports:
+    - `accounts`: seed user list.
+    - `getCurrentUser` / `setCurrentUser` for in-memory + storage sync.
+    - `restoreUser` to load `currentUser` from AsyncStorage.
+    - `logout` to clear `currentUser` both in memory and storage.
+    - `addUser`, `getUser` to manage users in the sample accounts array.
+  - **Used by**: `userContext`, `Login`, `Signup`, `Profile`, `Feed`, `Notifications`, `ChatsList`.
+
+
+3.2 Landing & Auth Screens
+--------------------------
+- `app/index.tsx` (Landing / Splash-like screen)
+  - Uses `useUser` to read `user`.
+  - If `user` is present, redirects to `/nav/feed` (`router.replace("./nav/feed")`), acting like a splash that skips auth for returning sessions.
+  - Otherwise displays animated marketing / hero section with call-to-action buttons:
+    - "Sign In" → `/login`
+    - "Create Account" → `/signup`
+  - Demonstrates:
+    - Hooks (`useRef`, `useEffect`, `useWindowDimensions`) for animation and responsive layout.
+    - Theme-aware UI via `useTheme`.
+
+- `app/login.tsx`
+  - Local `useState` for:
+    - `form` (`studentId`, `password`).
+    - `feedback` message.
+    - `isLoading` (simulated network delay).
+    - `showPassword` toggle.
+  - On `handleLogin`:
+    - Validates fields.
+    - Looks up a user via `getUser(studentId)` from `userStore`.
+    - If found and password matches:
+      - Calls `setCurrentUser` and `setUser` from `UserContext`.
+      - Shows success feedback and redirects to `/nav/feed`.
+    - Else shows relevant error messages.
+  - Uses `Header` (with title), themed styling, and accessible input patterns.
+  - **Requirements matched**:
+    - Functional component.
+    - Uses `useState`, `useContext` (`useUser`), `useRouter`.
+    - Demonstrates props via `Header`.
+
+- `app/signup.tsx`
+  - Local form state with `useState` for user registration details:
+    - `name`, `course`, `username`, `studentId`, `password`.
+  - Validates:
+    - Non-empty inputs.
+    - Unique `studentId` (`getUser`).
+    - Minimum password length.
+  - On success:
+    - Adds new user to `accounts` via `addUser`.
+    - Shows success feedback and navigates to `/login`.
+  - Shows a list-driven set of inputs via `formFields` array, demonstrating dynamic props and mapping over configuration.
+
+
+3.3 Navigation Layer
+--------------------
+- `app/nav/NavigationBar.tsx`
+  - Custom bottom navigation bar emulating tabs, rendered when route starts with `/nav`.
+  - Uses `usePathname` to check which tab is active, to highlight the appropriate icon and label.
+  - Each nav item pushes a route via `router.push(route)`.
+  - Theme-aware styling with icons from `Ionicons`.
+
+- `app/nav/feed.tsx`
+  - "Home" tab - grid of all posts (lost/found items).
+  - Hooks:
+    - `useState` for active filter tab (`FEED`, `LOST`, `FOUND`), search value, UI toggles, and posts.
+    - `useEffect` to:
+      - Subscribe to posts (`subscribePosts`), updating the local posts list on changes.
+      - Optionally scroll to a specific post if `postId` is passed in navigation params (from Notifications).
+    - `useRef` for animated search bar height and grid scroll.
+  - Uses `getAllPosts` from `utils/posts` to fetch sorted posts.
+  - Renders each post card; clicking opens a chat with its owner (`/nav/chats` with `userId`, `userName`).
+
+- `app/nav/report.tsx`
+  - "Report" tab - allows users to create new lost/found posts.
+  - Flow:
+    - Step 1: Select report type (`LOST` or `FOUND`).
+    - Step 2: Fill in item details (item name, description, location, time) and attach an optional photo.
+  - Guard:
+    - Checks `user` from `useUser` before posting; if missing, alerts and redirects to `/login`.
+  - Calls `addPost` from `utils/posts`, which:
+    - Adds a new post with generated `id` and `timestamp`.
+    - Persists to AsyncStorage and notifies subscribers (Feed, Notifications, Profile).
+
+- `app/nav/notifications.tsx`
+  - Displays a notification-style list of all posts from `getAllPosts`.
+  - Subscribe to updates via `subscribePosts`.
+  - Each notification item:
+    - Shows owner info (via `getUser`), item type/status, time ago.
+    - Navigates to `Feed` with `postId` to quickly jump to the related card.
+
+- `app/nav/chatsList.tsx`
+  - Shows recent chat conversations derived from AsyncStorage keys (`chat_*`).
+  - For each chat:
+    - Resolves owner info via `getUser`.
+    - Fetches avatar from AsyncStorage (`avatar_{ownerId}`).
+    - Shows last message preview and time.
+    - Navigates to `/nav/chats` with appropriate params on press.
+
+- `app/nav/chats.tsx`
+  - One-on-one chat screen for a specific `userId`/`userName`.
+  - Persists the entire message history per-user in AsyncStorage under `chat_{userId}`.
+  - Features:
+    - Text messages.
+    - Image messages (camera or gallery).
+    - Full-screen image preview modal.
+    - Auto-scroll to the latest message.
+  - Demonstrates:
+    - Combination of `useRef`, `useEffect`, and `AsyncStorage` to create a small, persistent chat system.
+
+- `app/nav/profile.tsx`
+  - User Profile & My Activity tab.
+  - **Guard**:
+    - Uses `useUser` (`user`, `loading`).
+    - While `loading`, shows a spinner.
+    - When `loading` is false and no user is present, redirects to `/login`.
+  - Profile features:
+    - View and edit name, username, studentId, course, password.
+    - Persist user edits back to `accounts` and AsyncStorage (`setCurrentUser`).
+    - Upload/change avatar (stored in AsyncStorage under `avatar_{studentId}`).
+    - Logout, which clears session and sends the user to `/login`.
+  - "My Activity" section:
+    - Loads posts for the current user via `getPostsByOwner`.
+    - Shows cards for each post with type, date, and location.
+    - Integrates `PostOptionsModal` for:
+      - Marking posts as Lost/Found (`updatePost`).
+      - Editing item/description/location.
+      - Deleting posts (`deletePost`).
+
+
+3.4 Shared Components & Utilities
+---------------------------------
+- `app/components/Header.tsx`
+  - Displays consistent app header with optional logo and dynamic title.
+  - Integrates a theme toggle button that calls `toggleTheme` from `ThemeContext`.
+  - Uses safe-area insets to account for notches/status bars.
+
+- `app/components/Avatar.tsx`
+  - Encapsulates avatar rendering with:
+    - Image URI support.
+    - Fallback initials when no image is available.
+    - Optional decorative border and shadows.
+
+- `app/components/PostOptionsModal.tsx`
+  - Bottom-sheet style modal that provides actions on a specific post:
+    - Toggle status.
+    - Edit details.
+    - Delete.
+  - Communicates via callbacks passed as props.
+
+- `app/utils/theme.ts`
+  - Shared design system:
+    - `COLORS`, `SPACING`, `FONT_SIZES`, `BORDER_RADIUS`, `SHADOWS`.
+    - `getThemeColors` helper for light/dark-aware color selection.
+
+- `app/utils/posts.ts`
+  - In-memory + AsyncStorage-backed post store.
+  - Exposes:
+    - `getAllPosts`: returns posts sorted with newest first.
+    - `addPost`: create and persist new post.
+    - `updatePost`: update existing post fields.
+    - `getPostsByOwner`: filter posts by `ownerId`.
+    - `deletePost`: remove a post.
+    - `subscribePosts(cb)`: register a listener for post changes (Feed, Notifications, Profile).
+
+
+4. GUARDED ROUTES & AUTH LOGIC
+------------------------------
+- **Session Restoration**
+  - `UserProvider` attempts to restore a `currentUser` from AsyncStorage on mount and exposes `loading` until complete.
+- **Guards / Auth Checks**
+  - `Index`:
+    - If `user` exists, immediately routes to `/nav/feed`, skipping auth screens.
+  - `Profile`:
+    - While `loading`: show spinner.
+    - When `loading` is false and `ctxUser` is null: `router.replace("/login")`.
+    - Ensures profile & my activity are only reachable when authenticated.
+  - `Report`:
+    - In `handlePost`, checks `user`; if null, shows alert and `router.replace("/login")`.
+    - Prevents anonymous posting.
+  - **Optional Extension**
+    - This pattern could easily be extracted into a reusable `useGuardedRoute` hook (not implemented yet), but the current implementation still demonstrates guarded access behavior clearly.
+
+
+5. HOW THIS APP MEETS THE ASSIGNMENT OBJECTIVES
+-----------------------------------------------
+- **Demonstrate Core Concepts (Context, Hooks, Navigation, Guards)**
+  - `ThemeContext` + `UserContext` provide global state via React Context.
+  - Hooks (`useState`, `useEffect`, `useContext`, `useRef`) are used extensively for UI, data, and side effects.
+  - `expo-router` `Stack` + custom `NavigationBar` implement stack + tab-style navigation.
+  - Guarded access behavior in `Profile`, `Report`, and `Index` based on `user` and `loading`.
+- **Explain Structure, Logic & Flow**
+  - See sections 3 and 4 above: each screen and utility has a single responsibility and composes a coherent Lost & Found flow.
+- **Proper Navigation & Component Management**
+  - Clear split between:
+    - Global layout (`_layout`).
+    - Entry/auth screens at root level.
+    - Main content screens in `nav/` driven by a bottom navigation bar.
+  - Reusable components (`Header`, `Avatar`, `PostOptionsModal`) avoid duplication.
+- **React Native Best Practices & State**
+  - Functional components everywhere.
+  - Context for cross-cutting concerns (auth + theme).
+  - AsyncStorage for simple persistence.
+  - Top-level hooks in each component, simple, readable handlers, and meaningful prop names.
+- **User Experience**
+  - The UI uses core components (`View`, `Text`, `ScrollView`, `StatusBar`, `TouchableOpacity`, `TextInput`, `Image`) with consistent theming and spacing, and small animation touches for polish.
+
+
+6. TYPICAL USER JOURNEYS
+------------------------
+- **New User**
+  1. Launch app → sees animated landing page.
+  2. Tap "Create Account" → `Signup` screen.
+  3. Fill form and submit → account stored in `userStore`; redirected to `Login`.
+  4. Log in → `Login` validates, persists user via `UserContext` + AsyncStorage, navigates to `/nav/feed`.
+  5. Uses bottom nav to move between Feed / Report / Notifications / Messages / Profile.
+
+- **Returning User**
+  1. Launch app → `_layout` + `UserProvider` restore session.
+  2. On `Index`, `useUser` sees an existing `user` and `router.replace("/nav/feed")`.
+  3. User lands directly on the feed and can immediately interact with posts and chats.
+
+- **Reporting an Item (Guarded)**
+  1. From `/nav/feed`, tap "Report" tab.
+  2. If **not logged in**, first guarded action in `Report` prompts login and navigates to `/login`.
+  3. If logged in, user selects LOST/FOUND, fills details, optionally attaches a photo, and submits.
+  4. `addPost` persists the report; Feed, Notifications, and Profile update via `subscribePosts`.
+
+

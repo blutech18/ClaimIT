@@ -21,6 +21,8 @@ function timeAgo(ts: number) {
   return `${days}d ago`;
 }
 
+// Notifications screen: renders a feed of all posts as notification-style rows,
+// and lets the user jump into the Feed focused on a specific post.
 export default function Notifications() {
   const router = useRouter();
   const [posts, setPosts] = useState(() => getAllPosts());
@@ -28,6 +30,7 @@ export default function Notifications() {
   const { theme } = useTheme();
   const isLight = theme === "light";
 
+  // Subscribe to the shared posts store so this screen stays in sync in real time.
   useEffect(() => {
     const unsub = subscribePosts(() => setPosts(getAllPosts()));
     return unsub;

@@ -20,6 +20,8 @@ import { useUser } from "./user/userContext";
 import { addUser, getUser, User as StoreUser } from "./user/userStore";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "./utils/theme";
 
+// Signup screen: collects basic student info and creates a new in-memory user,
+// then routes back to Login so the user can sign in.
 export default function Signup() {
   const [form, setForm] = useState({
     name: "",
@@ -36,11 +38,13 @@ export default function Signup() {
   const { theme } = useTheme();
   const isLight = theme === "light";
 
+  // Generic field updater for the signup form.
   const handleChange = (key: string, value: string) => {
     setForm({ ...form, [key]: value });
     if (feedback) setFeedback("");
   };
 
+  // Basic validation + user registration in the sample userStore.
   const handleSignup = async () => {
     // Validation
     if (!form.name.trim() || !form.course.trim() || !form.username.trim() || !form.studentId.trim() || !form.password.trim()) {

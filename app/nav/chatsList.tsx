@@ -17,6 +17,8 @@ import Header from "../components/Header";
 import { getUser } from "../user/userStore";
 import { BORDER_RADIUS, COLORS, FONT_SIZES, SHADOWS, SPACING } from "../utils/theme";
 
+// ChatsList screen: reads all stored chat_* keys from AsyncStorage and builds
+// a "recent conversations" list that links into the Chats detail screen.
 export default function ChatsList() {
   const router = useRouter();
   const { theme } = useTheme();
@@ -24,6 +26,7 @@ export default function ChatsList() {
   const [convos, setConvos] = useState<Array<{ key: string; lastMsg?: string; time?: string; ownerId: string; avatar?: string | null }>>([]);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Load metadata for each chat (last message, avatar, timestamps) from AsyncStorage.
   const loadChats = useCallback(async () => {
     try {
       const keys = await AsyncStorage.getAllKeys();
